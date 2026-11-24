@@ -80,13 +80,18 @@ MODEL_NAME = os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip()
 
 # 单次回复的最大 token 数。约 100~140 汉字，
 # 和气泡的打字机速度对齐，避免说太久用户已经点掉了。
-MAX_TOKENS = 200
+MAX_TOKENS = 300
 
 # 开机问候的最大 token 数
 GREETING_MAX_TOKENS = 100
 
-# 频率惩罚：压制「这条命是你的」这类口头禅反复循环
-FREQUENCY_PENALTY = 0.4
+# 频率惩罚：压制「这条命是你的」这类口头禅反复循环。
+# 不要调高——情绪化的语言本来就是重复的，压太狠会把话压平。
+FREQUENCY_PENALTY = 0.1
+
+# 情绪档位：被戳到痛处会升级，隔几轮没有新的刺激才回落
+MOOD_ENABLED = True
+MOOD_DECAY_TURNS = 2
 
 # 是否按时间自动切换场景。手动切换过场景后，以手动为准。
 SCENE_AUTO_ENABLED = True

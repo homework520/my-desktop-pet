@@ -191,6 +191,7 @@ class Persona:
         time_text: str,
         scene_title: str,
         hints: list[str] | None = None,
+        mood: str = "",
     ) -> str:
         """
         每轮动态注入的状态块，贴在对话历史末尾、紧邻生成位置。
@@ -199,6 +200,8 @@ class Persona:
         lines = ["【此刻】只用于这一轮，不要复述这段话。"]
         lines.append(f"现在是{time_text}。")
         lines.append(f"你正处在「{scene_title}」这个场景里。")
+        if mood:
+            lines.append(mood)
         for hint in hints or []:
             if hint:
                 lines.append(hint)

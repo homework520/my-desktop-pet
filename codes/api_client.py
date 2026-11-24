@@ -13,6 +13,8 @@ from config import (
     MAX_TOKENS,
     GREETING_MAX_TOKENS,
     FREQUENCY_PENALTY,
+    MOOD_ENABLED,
+    MOOD_DECAY_TURNS,
 )
 from persona import PersonaStore
 
@@ -54,6 +56,19 @@ def current_time_text() -> str:
     )
 
 
+# 情绪触发词。宁可少而准，不要多而误伤。
+MOOD_TRIGGERS = {
+    2: ("恨你", "恨我", "不想活", "去死", "杀了我", "你走", "滚", "别管我"),
+    1: ("玥楼", "那一刀", "前世", "卫子谣", "原谅", "对不起"),
+}
+
+MOOD_LINES = {
+    0: "",
+    1: "情绪：被戳到了。句子会更短，会停顿。这一轮不要立刻回到平静。",
+    2: "情绪：已经压不住了。不要装作没事，也不要马上收回去。",
+}
+
+
 class DeepSeekClient:
     """
     DeepSeek API 客户端。
@@ -79,6 +94,10 @@ class DeepSeekClient:
         # 用于 Layer 3 状态注入：上一轮开口的时间、本次运行聊了几轮
         self._last_user_at: datetime | None = None
         self._turn_count = 0
+
+        # 情绪档位：0 平静 / 1 被戳到 / 2 压不住
+        self._mood_level = 0
+        self._mood_quiet_turns = 0
 
         self.messages = [
             {
@@ -170,6 +189,7 @@ class DeepSeekClient:
 
             # Layer 3：状态块贴在历史末尾、紧邻生成位置，
             # 只用于这一次请求，不写进 messages。
+            self._update_mood(user_message)
             state_block = self._build_state_block(user_message)
             request_messages = list(self.messages)
             if state_block:
@@ -215,6 +235,8 @@ class DeepSeekClient:
             self.messages = []
             self._last_user_at = None
             self._turn_count = 0
+            self._mood_level = 0
+            self._mood_quiet_turns = 0
             self._refresh_system_prompt()
 
     def reload_persona(self):
@@ -231,6 +253,34 @@ class DeepSeekClient:
         self.persona.reload(keep_scene_override=True)
         self.persona.clear_scene_override()
         self._refresh_system_prompt()
+
+    def _update_mood(self, user_message: str) -> int:
+        """
+        情绪档位：被戳到就升级，隔几轮没有新刺激才降一级。
+
+        这条规则写在人设里，模型不一定照做；记在代码里才稳。
+        """
+        if not MOOD_ENABLED:
+            return 0
+
+        level = 0
+        for lv in (2, 1):
+            if any(word in user_message for word in MOOD_TRIGGERS[lv]):
+                level = lv
+                break
+
+        if level > self._mood_level:
+            self._mood_level = level
+            self._mood_quiet_turns = 0
+        elif level > 0:
+            self._mood_quiet_turns = 0
+        else:
+            self._mood_quiet_turns += 1
+            if self._mood_quiet_turns >= MOOD_DECAY_TURNS and self._mood_level > 0:
+                self._mood_level -= 1
+                self._mood_quiet_turns = 0
+
+        return self._mood_level
 
     def _build_state_block(self, user_message: str) -> str:
         """拼出这一轮的「此刻」状态块。"""
@@ -253,6 +303,7 @@ class DeepSeekClient:
             time_text=current_time_text(),
             scene_title=persona.scene_title(self.persona.active_scene),
             hints=hints,
+            mood=MOOD_LINES.get(self._mood_level, ""),
         )
 
     def _has_user_messages(self) -> bool:
