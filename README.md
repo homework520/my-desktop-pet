@@ -1,6 +1,6 @@
 # 喜结连李桌宠
 
-Windows 桌面宠物。无边框透明窗口停在桌面上，可以用 DeepSeek 聊天，也有点击、闲聊和睡觉等本地互动。
+Windows 桌面宠物。无边框透明窗口停在桌面上，可以用 DeepSeek 聊天，也有点击、闲聊等本地互动。
 
 当前人设整理自根目录 `人设.md`，运行时读取 `persona/character.yaml`：桌宠是李文瑙（魂为前世连世疆），用户扮演连世疆（魂为前世李文瑙）。
 
@@ -10,15 +10,17 @@ Windows 桌面宠物。无边框透明窗口停在桌面上，可以用 DeepSeek
 
 - 无边框透明窗口，可拖动、置顶、藏进托盘
 - DeepSeek 多轮对话，气泡按 Galgame 打字机效果逐字显示（整段内容放在同一个气泡里）
-- 单击 / 双击角色、超时主动说话、超时睡觉
-- 待机模式：右键菜单进入/退出，隐藏对话输入，立绘从 `pictures/see` 随机选择；只保留主动说话和点击互动
+- 单击 / 双击角色、超时主动说话
+- 待机模式：右键菜单进入/退出，隐藏对话输入，立绘从 `pictures/see` 随机选择并每分钟自动轮换；只保留主动说话和点击互动
 - 人设用标签拼接：身份、性格、执念、说话风格、人物关系
 - 场景模块可切换，规则写「遇到什么情况怎么做」
 - 长期记忆可写在 `persona/memory.md`
 
+> 睡眠功能已停用，相关代码和配置保留为注释；`sleep_line` 与 `sleeping.png` 暂时保留但不参与运行。
+
 ## 待机模式
 
-右键菜单勾选「待机模式」进入，再次取消退出。进入时会从 `pictures/see/` 随机选一张立绘，隐藏对话输入，不再调用 DeepSeek；闲置主动说话和点击互动仍然保留。待机模式下不进入睡眠，退出后恢复正常对话和睡眠计时。
+右键菜单勾选「待机模式」进入，再次取消退出。进入时会从 `pictures/see/` 随机选一张立绘，并每分钟自动换一张（间隔由 `codes/config.py` 的 `STANDBY_ROTATE_SECONDS` 控制）；隐藏对话输入，不再调用 DeepSeek；闲置主动说话和点击互动仍然保留。退出后恢复正常对话。
 
 ## 安装与运行
 
@@ -36,6 +38,18 @@ DEEPSEEK_MODEL=deepseek-chat
 3. 双击 `run.bat` 启动。
 
 打包成 exe 可以双击 `pack.bat`。输出在 `dist/喜结连李/`。把 `.env` 放到 exe 同级目录；若要改人设，把 `persona` 文件夹也放到 exe 同级，程序会优先读这一份。
+
+### macOS
+
+macOS 使用 `.command` 脚本：
+
+1. 安装 Python 3.10 或更高版本（python.org 安装包或 Homebrew 均可）。
+2. 双击 `install.command` 创建 `.venv` 并安装依赖；如果双击被拦截，右键选「打开」，或在终端运行 `bash install.command`。
+3. 复制 `.env.example` 为 `.env`，填入密钥。
+4. 双击 `run.command` 启动。
+5. 需要 `.app` 时运行 `pack_mac.command`，输出 `dist/喜结连李-macOS/喜结连李.app`；把 `.env` 和 `persona` 放在 `.app` 同级目录。
+
+> `.app` 不能从 Windows 交叉编译，必须在 Mac 上运行 `pack_mac.command` 生成；`.app` 的架构也与打包机一致（Intel / Apple Silicon）。
 
 ## API 密钥
 
@@ -122,14 +136,15 @@ rules:
 
 ### 本地台词
 
-单击反应、闲聊、睡觉、输入框提示等不走 API，同样写在 `character.yaml`：
+单击反应、闲聊、输入框提示等不走 API，同样写在 `character.yaml`：
 
 - `click_reactions`
 - `idle_messages`
-- `sleep_line`
 - `double_click_line`
 - `greet_line`
 - `input_placeholder`
+
+`sleep_line` 仍保留在配置里，但睡眠功能已停用，不会使用。
 
 ## 项目结构
 
@@ -143,7 +158,7 @@ table_pet/
   persona/
     character.yaml      # 人设、场景、规则、本地台词
     memory.md           # 长期记忆
-  pictures/finally/     # 待机 / 说话 / 睡觉立绘
+  pictures/finally/     # 待机 / 说话立绘（sleeping.png 暂留不用）
   pictures/see/         # 待机模式的随机立绘
   codes/
     main.py             # 入口

@@ -119,6 +119,7 @@ class Persona:
     input_placeholder: str = "世疆，有话便说。"
     sleep_line: str = "夜深了……你先睡。我守着。"
     double_click_line: str = "……闷哼。\n站得住。你若恨，便往这儿来。"
+    double_click_lines: list[str] = field(default_factory=list)
     greet_line: str = "世疆，我在。\n嗯？"
     click_reactions: list[str] = field(default_factory=list)
     idle_messages: list[str] = field(default_factory=list)
@@ -136,6 +137,22 @@ class Persona:
         if isinstance(data, dict):
             return _as_list(data.get("tags") or data.get("setting"))
         return _as_list(data)
+
+    def scene_data(self, scene_id: str) -> dict:
+        data = self.scenes.get(scene_id)
+        return data if isinstance(data, dict) else {}
+
+    def scene_override(self, scene_id: str, key: str, default):
+        """
+        场景可以覆盖全局的说话风格、示例、硬约束。
+
+        没有写就沿用全局；写了就整段替换，不做拼接——
+        拼接会让「平时四十字」和「这里一百二十字」同时存在，模型只会挑短的听。
+        """
+        value = self.scene_data(scene_id).get(key)
+        if not value:
+            return default
+        return value
 
     def list_scenes(self) -> list[tuple[str, str]]:
         return [
@@ -157,13 +174,24 @@ class Persona:
         Layer 0  硬约束（放最后，模型对结尾最敏感）
         """
         active_scene = scene_id or self.current_scene
+
+        speech_style = _as_list(
+            self.scene_override(active_scene, "speech_style", self.speech_style)
+        )
+        examples = _as_examples(
+            self.scene_override(active_scene, "examples", self.examples)
+        )
+        hard_rules = _as_list(
+            self.scene_override(active_scene, "hard_rules", self.hard_rules)
+        )
+
         parts = [
             f"你是「{self.name}」。",
             self.identity_table.strip(),
             _section("身份锚点", self.identity),
             _section("性格底色", self.personality),
             _section("核心执念", self.core_obsessions),
-            _section("说话风格", self.speech_style),
+            _section("说话风格", speech_style),
             _section("人物关系", self.relationships),
             _section("情境反应（遇到什么，就怎么做）", self.reactions),
             _section(
@@ -181,8 +209,8 @@ class Persona:
                 "长期记忆（需要时自然用上，不要主动宣读）\n" + self.memory
             )
 
-        parts.append(_examples_block(self.examples))
-        parts.append(_section("硬约束（最高优先级，违反任何一条都算失败）", self.hard_rules))
+        parts.append(_examples_block(examples))
+        parts.append(_section("硬约束（最高优先级，违反任何一条都算失败）", hard_rules))
 
         return "\n\n".join(part for part in parts if part)
 
@@ -303,6 +331,15 @@ class PersonaStore:
         if not isinstance(auto_scene, dict):
             auto_scene = {}
 
+        double_click_line = _as_str(
+            data.get("double_click_line"),
+            "……闷哼。\n站得住。你若恨，便往这儿来。",
+        )
+        # 新字段 double_click_lines 优先；没写就退回单句
+        double_click_lines = _as_list(
+            data.get("double_click_lines")
+        ) or [double_click_line]
+
         return Persona(
             name=_as_str(data.get("name"), "李文瑙"),
             app_name=_as_str(data.get("app_name"), "喜结连李"),
@@ -331,10 +368,8 @@ class PersonaStore:
                 data.get("sleep_line"),
                 "夜深了……你先睡。我守着。",
             ),
-            double_click_line=_as_str(
-                data.get("double_click_line"),
-                "……闷哼。\n站得住。你若恨，便往这儿来。",
-            ),
+            double_click_line=double_click_line,
+            double_click_lines=double_click_lines,
             greet_line=_as_str(
                 data.get("greet_line"),
                 "世疆，我在。\n嗯？",

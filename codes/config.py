@@ -10,21 +10,72 @@ from dotenv import load_dotenv
 # 项目路径
 # ============================================================
 
+def _is_macos_app() -> bool:
+    """判断当前是否运行在 macOS 的 .app 包内。"""
+    if sys.platform != "darwin":
+        return False
+    exe = Path(sys.executable).resolve()
+    return (
+        exe.parent.name == "MacOS"
+        and exe.parent.parent.name == "Contents"
+    )
+
+
+def _frozen_base_dir() -> Path:
+    """
+    打包后的外部目录。
+
+    Windows 是 exe 所在目录；
+    macOS 是 .app 所在的目录（方便把 .env 和 persona 放在 .app 旁边）。
+    """
+    exe = Path(sys.executable).resolve()
+    if _is_macos_app() and len(exe.parents) > 3:
+        return exe.parents[3]
+    return exe.parent
+
+
+def _bundle_dirs() -> list[Path]:
+    """PyInstaller 可能把资源放在不同目录，按顺序查找。"""
+    exe = Path(sys.executable).resolve()
+    dirs = [exe.parent]
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.insert(0, Path(meipass))
+
+    if _is_macos_app():
+        contents = exe.parent.parent
+        dirs.extend(
+            [
+                contents / "Resources",
+                contents / "Frameworks",
+                contents / "MacOS",
+            ]
+        )
+
+    dirs.append(exe.parent / "_internal")
+
+    unique = []
+    for path in dirs:
+        if path not in unique:
+            unique.append(path)
+    return unique
+
+
 def _project_dir() -> Path:
-    """开发时是仓库根目录；打包后是 exe 所在目录。"""
+    """开发时是仓库根目录；打包后是 exe / .app 所在目录。"""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return _frozen_base_dir()
     return Path(__file__).resolve().parent.parent
 
 
 def _resource_dir() -> Path:
     """图片等随程序分发的资源目录。"""
     if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        internal = exe_dir / "_internal"
-        if (internal / "pictures").exists():
-            return internal
-        return exe_dir
+        for directory in _bundle_dirs():
+            if (directory / "pictures").exists():
+                return directory
+        return _frozen_base_dir()
     return _project_dir()
 
 
@@ -32,17 +83,17 @@ def _persona_dir() -> Path:
     """
     人设目录。
 
-    打包后优先读 exe 同级的 persona，方便改完立刻生效；
+    打包后优先读外部 persona，方便改完立刻生效；
     没有的话再回退到程序内置的那一份。
     """
     if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        user_persona = exe_dir / "persona"
+        user_persona = _frozen_base_dir() / "persona"
         if user_persona.exists():
             return user_persona
-        internal = exe_dir / "_internal" / "persona"
-        if internal.exists():
-            return internal
+        for directory in _bundle_dirs():
+            bundled = directory / "persona"
+            if bundled.exists():
+                return bundled
         return user_persona
     return _project_dir() / "persona"
 
@@ -59,9 +110,13 @@ PICTURE_DIR = RESOURCE_DIR / "pictures" / "finally"
 # 待机模式使用的随机立绘目录
 STANDBY_MODE_IMAGE_DIR = RESOURCE_DIR / "pictures" / "see"
 
+# 待机模式随机立绘轮换间隔（秒）
+STANDBY_ROTATE_SECONDS = 60
+
 STANDBY_IMAGE = PICTURE_DIR / "standby.png"
 SPEAKING_IMAGE = PICTURE_DIR / "speaking.png"
-SLEEPING_IMAGE = PICTURE_DIR / "sleeping.png"
+# 睡眠功能已注释
+# SLEEPING_IMAGE = PICTURE_DIR / "sleeping.png"
 FLOATING_IMAGE = PICTURE_DIR / "float.png"
 
 
@@ -145,8 +200,9 @@ PET_CLICK_REACTION_ENABLED = True
 # 最多保存多少轮聊天。窗口太长，模型会模仿自己前面的腔调，越聊越腻。
 MAX_HISTORY = 14
 
+# 睡眠功能已注释
 # 多久没有互动后睡觉
-SLEEP_AFTER_SECONDS = 200
-
+# SLEEP_AFTER_SECONDS = 200
+#
 # 睡眠台词显示多久后自动收起
-SLEEP_BUBBLE_MS = 6000
+# SLEEP_BUBBLE_MS = 6000

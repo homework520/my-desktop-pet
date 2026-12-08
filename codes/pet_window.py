@@ -6,6 +6,7 @@ import random
 from PySide6.QtCore import (
     Qt,
     QSize,
+    QRect,
     QTimer,
     QPoint,
     Signal,
@@ -32,11 +33,12 @@ from PySide6.QtWidgets import (
 from config import (
     STANDBY_IMAGE,
     SPEAKING_IMAGE,
-    SLEEPING_IMAGE,          # 👈 新增
+    # SLEEPING_IMAGE,          # 睡眠功能已注释
     FLOATING_IMAGE,
-    SLEEP_AFTER_SECONDS,     # 👈 新增
-    SLEEP_BUBBLE_MS,
+    # SLEEP_AFTER_SECONDS,     # 睡眠功能已注释
+    # SLEEP_BUBBLE_MS,         # 睡眠功能已注释
     STANDBY_MODE_IMAGE_DIR,
+    STANDBY_ROTATE_SECONDS,
     IMAGE_WIDTH,
     IMAGE_HEIGHT,
     ALWAYS_ON_TOP,
@@ -47,18 +49,6 @@ from config import (
 )
 
 from dialogue import DialoguePlayer
-
-from PIL import Image
-import os
-
-# folder = "pictures\\finally"
-# for root, dirs, files in os.walk(folder):
-#     for f in files:
-#         if f.lower().endswith(".png"):
-#             path = os.path.join(root, f)
-#             img = Image.open(path).convert("RGBA")
-#             img.save(path, "PNG")
-#             print("已转换:", path)
 
 
 class PetImage(QLabel):
@@ -153,7 +143,7 @@ class SpeechBubble(QLabel):
                 border: 1px solid rgba(255, 210, 190, 220);
                 border-radius: 18px;
                 padding: 14px 18px;
-                font-family: "Microsoft YaHei";
+                font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
                 font-size: 15px;
             }
             """
@@ -178,10 +168,11 @@ class PetWindow(QWidget):
         # ===== 关键：窗口整体透明 =====
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        # 睡眠功能已注释，保留状态位避免其他逻辑引用时报错
         self.is_sleeping = False
         self.is_dragging = False
         self.api_client = api_client
-        self._sleep_bubble = False
+        # self._sleep_bubble = False  # 睡眠功能已注释
         self._standby_mode = False
         self._standby_image = None
 
@@ -203,6 +194,7 @@ class PetWindow(QWidget):
         self._setup_dialogue()
         self._setup_tray()
         self._setup_idle_timer()
+        self._setup_standby_timer()
 
         self._reset_idle_timer()
 
@@ -238,8 +230,8 @@ class PetWindow(QWidget):
 
         self.setWindowOpacity(WINDOW_OPACITY)
 
-        self.setFixedSize(390, 540)
-        self._setup_sleep_timer()
+        self.setFixedSize(390, 670)
+        # self._setup_sleep_timer()  # 睡眠功能已注释
 
     # ========================================================
     # UI
@@ -346,7 +338,7 @@ class PetWindow(QWidget):
                 padding: 0 15px;
                 color: #51433E;
                 font-size: 14px;
-                font-family: "Microsoft YaHei";
+                font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
             }
 
             QLineEdit:focus {
@@ -373,7 +365,7 @@ class PetWindow(QWidget):
                 color: white;
                 border: none;
                 border-radius: 18px;
-                font-family: "Microsoft YaHei";
+                font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
             }
 
             QPushButton:hover {
@@ -438,16 +430,48 @@ class PetWindow(QWidget):
 
     def _set_speech_text(self, text):
 
-        # 正式对话开始后，睡眠台词让位给对话气泡
-        if text and self._sleep_bubble:
-            self._sleep_bubble = False
-            self.sleep_bubble_timer.stop()
+        # 睡眠功能已注释：睡眠台词让位逻辑
+        # if text and self._sleep_bubble:
+        #     self._sleep_bubble = False
+        #     self.sleep_bubble_timer.stop()
 
         self.speech.setText(text)
 
         self.speech.setVisible(
             bool(text)
         )
+
+        self._fit_window_height()
+
+    def _fit_window_height(self):
+        """
+        窗口高度跟着气泡走。
+
+        气泡收起时缩回原尺寸——否则那块透明区域会挡住桌面点击。
+        底边固定，向上生长，避免长回复把窗口顶出屏幕。
+        """
+        margin = 20
+        input_h = 42
+        text_h = 0
+
+        if self.speech.isVisible() and self.speech.text():
+            width = max(120, self.width() - margin - 36)
+            rect = self.speech.fontMetrics().boundingRect(
+                QRect(0, 0, width, 10000),
+                Qt.TextWordWrap,
+                self.speech.text(),
+            )
+            text_h = max(60, min(240, rect.height() + 28))
+
+        total = margin + text_h + IMAGE_HEIGHT + input_h
+        total = max(540, min(700, total))
+
+        old_h = self.height()
+        if total == old_h:
+            return
+
+        self.setFixedSize(390, total)
+        self.move(self.x(), self.y() - (total - old_h))
 
     def _set_speaking(self, speaking):
 
@@ -469,6 +493,8 @@ class PetWindow(QWidget):
 
         self.speech.hide()
 
+        self._fit_window_height()
+
         if not self.is_dragging:
             self._restore_pose_image()
 
@@ -480,8 +506,9 @@ class PetWindow(QWidget):
 
         if self._standby_mode and self._standby_image:
             self._set_pet_image(self._standby_image)
-        elif self.is_sleeping:
-            self._set_pet_image(SLEEPING_IMAGE)
+        # 睡眠功能已注释
+        # elif self.is_sleeping:
+        #     self._set_pet_image(SLEEPING_IMAGE)
         elif self.dialogue.is_typing:
             self._set_pet_image(SPEAKING_IMAGE)
         else:
@@ -527,8 +554,9 @@ class PetWindow(QWidget):
 
         self.input_box.clear()
 
+        # 睡眠功能已注释
         # 睡觉时也能直接发消息：先唤醒，避免睡着却切到说话图
-        self._wake_up()
+        # self._wake_up()
         self._reset_idle_timer()
 
         # 禁止重复发送
@@ -609,95 +637,92 @@ class PetWindow(QWidget):
         self._reset_idle_timer()
         self._wake_up()
 
+        persona = self.api_client.persona.persona
+        lines = persona.double_click_lines or [persona.double_click_line]
+
         self.dialogue.play(
-            self.api_client.persona.persona.double_click_line
+            self._pick_line(lines, "_last_double_click")
         )
 
+    def _pick_line(self, lines, attr):
+        """随机取一句，尽量不和上一次重复。"""
+        if not lines:
+            return ""
+
+        if len(lines) == 1:
+            return lines[0]
+
+        last = getattr(self, attr, -1)
+        index = random.randrange(len(lines))
+        if index == last:
+            index = (index + 1) % len(lines)
+
+        setattr(self, attr, index)
+        return lines[index]
+
     # ========================================================
-    # 睡眠计时器
+    # 睡眠计时器（睡眠功能已注释）
     # ========================================================
 
     def _setup_sleep_timer(self):
-        self.sleep_timer = QTimer(self)
-        self.sleep_timer.setSingleShot(True)
-        self.sleep_timer.timeout.connect(self._go_to_sleep)
-
-        self.sleep_bubble_timer = QTimer(self)
-        self.sleep_bubble_timer.setSingleShot(True)
-        self.sleep_bubble_timer.timeout.connect(self._clear_sleep_bubble)
+        # 睡眠功能已注释
+        # self.sleep_timer = QTimer(self)
+        # self.sleep_timer.setSingleShot(True)
+        # self.sleep_timer.timeout.connect(self._go_to_sleep)
+        #
+        # self.sleep_bubble_timer = QTimer(self)
+        # self.sleep_bubble_timer.setSingleShot(True)
+        # self.sleep_bubble_timer.timeout.connect(self._clear_sleep_bubble)
+        pass
 
     def _reset_sleep_timer(self):
-        """每次和桌宠互动时，重置睡眠倒计时"""
-        if self.is_sleeping or self._standby_mode:
-            return  # 已经睡了或处于待机模式，不重置
-        self.sleep_timer.start(SLEEP_AFTER_SECONDS * 1000)
+        # 睡眠功能已注释
+        # """每次和桌宠互动时，重置睡眠倒计时"""
+        # if self.is_sleeping or self._standby_mode:
+        #     return
+        # self.sleep_timer.start(SLEEP_AFTER_SECONDS * 1000)
+        pass
 
     def _go_to_sleep(self):
-        """进入睡眠状态"""
-        if self.is_sleeping or self._standby_mode:
-            return
-
-        # 正在说话、等回复或等开机问候时先不睡，等下一轮倒计时
-        worker = getattr(self, "worker", None)
-        if (
-            self._greeting_pending
-            or self.dialogue.is_active
-            or (worker is not None and worker.isRunning())
-        ):
-            self._reset_sleep_timer()
-            return
-
-        self.is_sleeping = True
-
-        # 停止自动聊天，避免睡着还说话
-        self.idle_timer.stop()
-
-        if not self.is_dragging:
-            self._set_pet_image(SLEEPING_IMAGE)
-
-        # 用气泡直接显示，不走 dialogue；过一会儿自动收起
-        sleep_line = self.api_client.persona.persona.sleep_line
-        if sleep_line:
-            self.speech.setText(sleep_line)
-            self.speech.setVisible(True)
-            self._sleep_bubble = True
-            self.sleep_bubble_timer.start(SLEEP_BUBBLE_MS)
+        # 睡眠功能已注释
+        # """进入睡眠状态"""
+        # if self.is_sleeping or self._standby_mode:
+        #     return
+        # ...
+        # self.is_sleeping = True
+        # self.idle_timer.stop()
+        # if not self.is_dragging:
+        #     self._set_pet_image(SLEEPING_IMAGE)
+        # sleep_line = self.api_client.persona.persona.sleep_line
+        # if sleep_line:
+        #     self.speech.setText(sleep_line)
+        #     self.speech.setVisible(True)
+        #     self._sleep_bubble = True
+        #     self.sleep_bubble_timer.start(SLEEP_BUBBLE_MS)
+        pass
 
     def _clear_sleep_bubble(self):
-        """睡眠台词显示一会儿后自动收起，避免一直挂在桌上。"""
-        if not self._sleep_bubble:
-            return
-
-        if not self.is_sleeping:
-            self._sleep_bubble = False
-            return
-
-        if self.dialogue.is_typing:
-            self.sleep_bubble_timer.start(SLEEP_BUBBLE_MS)
-            return
-
-        self._sleep_bubble = False
-        self.speech.clear()
-        self.speech.hide()
+        # 睡眠功能已注释
+        # """睡眠台词显示一会儿后自动收起，避免一直挂在桌上。"""
+        # if not self._sleep_bubble:
+        #     return
+        # ...
+        # self._sleep_bubble = False
+        # self.speech.clear()
+        # self.speech.hide()
+        pass
 
     def _wake_up(self):
-        """从睡眠中唤醒"""
-        if not self.is_sleeping:
-            return
-        self.is_sleeping = False
-
-        self.sleep_bubble_timer.stop()
-        if self._sleep_bubble:
-            self._sleep_bubble = False
-            self.speech.clear()
-            self.speech.hide()
-
-        # 切回待机图
-        self._restore_pose_image()
-
-        # 重新开始自动聊天和睡眠计时
-        self._reset_idle_timer()
-        self._reset_sleep_timer()
+        # 睡眠功能已注释
+        # """从睡眠中唤醒"""
+        # if not self.is_sleeping:
+        #     return
+        # self.is_sleeping = False
+        # ...
+        # self._restore_pose_image()
+        # self._reset_idle_timer()
+        # self._reset_sleep_timer()
+        pass
 
 
     # ========================================================
@@ -720,8 +745,8 @@ class PetWindow(QWidget):
         if self.idle_enabled and not self.is_sleeping:
             self.idle_timer.start(IDLE_CHAT_SECONDS * 1000)
 
-        # 重置睡眠计时器
-        self._reset_sleep_timer()
+        # 重置睡眠计时器（睡眠功能已注释）
+        # self._reset_sleep_timer()
 
     def _idle_chat(self):
 
@@ -735,7 +760,7 @@ class PetWindow(QWidget):
             return
 
         self.dialogue.play(
-            random.choice(idle_messages)
+            self._pick_line(idle_messages, "_last_idle")
         )
 
         self._reset_idle_timer()
@@ -744,7 +769,17 @@ class PetWindow(QWidget):
     # 待机模式
     # ========================================================
 
-    def _pick_standby_image(self):
+    def _setup_standby_timer(self):
+
+        self.standby_rotate_timer = QTimer(self)
+        self.standby_rotate_timer.setInterval(
+            STANDBY_ROTATE_SECONDS * 1000
+        )
+        self.standby_rotate_timer.timeout.connect(
+            self._rotate_standby_image
+        )
+
+    def _pick_standby_image(self, exclude=None):
 
         suffixes = {
             ".png",
@@ -772,7 +807,36 @@ class PetWindow(QWidget):
             )
             return STANDBY_IMAGE
 
+        # 轮换时尽量避开当前这张，避免连续两次相同
+        if exclude is not None:
+            different = [
+                path for path in candidates
+                if path != exclude
+            ]
+            if different:
+                candidates = different
+
         return random.choice(candidates)
+
+    def _rotate_standby_image(self):
+
+        if not self._standby_mode:
+            self.standby_rotate_timer.stop()
+            return
+
+        # 隐藏或拖动时不换图，等下一次计时
+        if not self.isVisible() or self.is_dragging:
+            return
+
+        new_image = self._pick_standby_image(
+            exclude=self._standby_image
+        )
+
+        if new_image == self._standby_image:
+            return
+
+        self._standby_image = new_image
+        self._set_pet_image(new_image)
 
     def _enter_standby_mode(self):
 
@@ -782,11 +846,11 @@ class PetWindow(QWidget):
         self._standby_mode = True
         self._cancel_startup_greeting()
 
-        # 待机模式不睡觉，保持随机立绘
-        self.sleep_timer.stop()
-        self.sleep_bubble_timer.stop()
-        self._sleep_bubble = False
-        self.is_sleeping = False
+        # 睡眠功能已注释
+        # self.sleep_timer.stop()
+        # self.sleep_bubble_timer.stop()
+        # self._sleep_bubble = False
+        # self.is_sleeping = False
 
         self._standby_image = self._pick_standby_image()
         self.dialogue.stop()
@@ -798,6 +862,9 @@ class PetWindow(QWidget):
         self.input_box.setEnabled(False)
         self.send_button.setEnabled(False)
 
+        # 每分钟轮换一次随机立绘
+        self.standby_rotate_timer.start()
+
         # 主动说话仍然保留
         self._reset_idle_timer()
 
@@ -808,6 +875,7 @@ class PetWindow(QWidget):
 
         self._standby_mode = False
         self._standby_image = None
+        self.standby_rotate_timer.stop()
 
         self.input_container.show()
         self.input_box.setEnabled(True)
