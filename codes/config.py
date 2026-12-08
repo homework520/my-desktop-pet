@@ -102,6 +102,26 @@ BASE_DIR = _project_dir()
 RESOURCE_DIR = _resource_dir()
 PERSONA_DIR = _persona_dir()
 
+
+def _script_path() -> Path:
+    """
+    剧本原文（清洗后）。打包后优先读 exe 同级的 script 目录。
+    文件不存在时检索自动禁用，不影响启动。
+    """
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        for candidate in (
+            exe_dir / "script" / "原文清洗.txt",
+            exe_dir / "_internal" / "script" / "原文清洗.txt",
+        ):
+            if candidate.exists():
+                return candidate
+        return exe_dir / "script" / "原文清洗.txt"
+    return _project_dir() / "persona_v2" / "原文清洗.txt"
+
+
+SCRIPT_PATH = _script_path()
+
 # 密钥只从环境变量 / .env 读取，不要写进源码
 load_dotenv(BASE_DIR / ".env")
 
@@ -147,6 +167,19 @@ FREQUENCY_PENALTY = 0.1
 # 情绪档位：被戳到痛处会升级，隔几轮没有新的刺激才回落
 MOOD_ENABLED = True
 MOOD_DECAY_TURNS = 2
+
+# ============================================================
+# 原文检索（RAG）
+# ============================================================
+
+# 是否按对话内容检索剧本原文。原文文件缺失时自动禁用。
+RETRIEVAL_ENABLED = True
+
+# 每轮注入几段原文
+RETRIEVAL_TOP_K = 3
+
+# 相关度低于这个值就不注入，避免硬凑一段不相干的原文
+RETRIEVAL_MIN_SCORE = 1.0
 
 # 是否按时间自动切换场景。手动切换过场景后，以手动为准。
 SCENE_AUTO_ENABLED = True

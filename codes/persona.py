@@ -160,7 +160,11 @@ class Persona:
             for scene_id in self.scenes
         ]
 
-    def build_system_prompt(self, scene_id: str | None = None) -> str:
+    def build_system_prompt(
+        self,
+        scene_id: str | None = None,
+        extra_context: str = "",
+    ) -> str:
         """
         分层拼接。顺序是有意为之：
 
@@ -208,6 +212,11 @@ class Persona:
             parts.append(
                 "长期记忆（需要时自然用上，不要主动宣读）\n" + self.memory
             )
+
+        # 检索到的原文片段放在示例之前、硬约束之前。
+        # 谁在最后谁说了算，硬约束必须留在最末。
+        if extra_context:
+            parts.append(extra_context)
 
         parts.append(_examples_block(examples))
         parts.append(_section("硬约束（最高优先级，违反任何一条都算失败）", hard_rules))
@@ -298,8 +307,11 @@ class PersonaStore:
             return next(iter(self.persona.scenes))
         return self.persona.current_scene
 
-    def system_prompt(self) -> str:
-        return self.persona.build_system_prompt(self.active_scene)
+    def system_prompt(self, extra_context: str = "") -> str:
+        return self.persona.build_system_prompt(
+            self.active_scene,
+            extra_context,
+        )
 
     def list_scenes(self) -> list[tuple[str, str]]:
         return self.persona.list_scenes()

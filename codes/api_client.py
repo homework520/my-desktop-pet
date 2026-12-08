@@ -15,8 +15,13 @@ from config import (
     FREQUENCY_PENALTY,
     MOOD_ENABLED,
     MOOD_DECAY_TURNS,
+    RETRIEVAL_ENABLED,
+    RETRIEVAL_TOP_K,
+    RETRIEVAL_MIN_SCORE,
+    SCRIPT_PATH,
 )
 from persona import PersonaStore
+from retrieval import ScriptIndex
 
 
 def current_time_text() -> str:
@@ -99,6 +104,11 @@ class DeepSeekClient:
         self._mood_level = 0
         self._mood_quiet_turns = 0
 
+        # 原文检索。文件缺失时自动禁用，不影响启动。
+        self.script = ScriptIndex(SCRIPT_PATH) if RETRIEVAL_ENABLED else None
+        if self.script and self.script.ready:
+            print(f"原文检索已加载：{len(self.script.chunks)} 块")
+
         self.messages = [
             {
                 "role": "system",
@@ -175,7 +185,7 @@ class DeepSeekClient:
             return ""
 
         with self._lock:
-            self._refresh_system_prompt()
+            self._refresh_system_prompt(user_message)
 
             self.messages.append(
                 {
@@ -309,10 +319,20 @@ class DeepSeekClient:
     def _has_user_messages(self) -> bool:
         return any(item.get("role") == "user" for item in self.messages)
 
-    def _refresh_system_prompt(self):
+    def _refresh_system_prompt(self, query: str = ""):
         """每次对话前重读人设文件，改完 yaml 不必重启。"""
         self.persona.reload(keep_scene_override=True)
-        content = self.persona.system_prompt()
+
+        # 按这一轮说的话检索原文片段；检索不到就不注入
+        context = ""
+        if self.script and self.script.ready and query:
+            context = self.script.build_context(
+                query,
+                RETRIEVAL_TOP_K,
+                RETRIEVAL_MIN_SCORE,
+            )
+
+        content = self.persona.system_prompt(context)
         if self._greeted:
             # 开机问候不写进 messages，这里补一条状态，避免模型重复打招呼
             content += (

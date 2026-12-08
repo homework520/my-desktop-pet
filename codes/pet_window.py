@@ -6,7 +6,6 @@ import random
 from PySide6.QtCore import (
     Qt,
     QSize,
-    QRect,
     QTimer,
     QPoint,
     Signal,
@@ -189,6 +188,14 @@ class PetWindow(QWidget):
         self._did_startup_greeting = False
         self._greeting_worker = None
 
+        # 当前窗口高度。用它做增量计算，避免 self.height() 还没更新时算错位移。
+        self._win_height = 540
+
+        # 气泡高度按「整句」预留：打字机是一字一字喂进来的，
+        # 按当前可见文字算会让气泡边打边长，窗口跟着抖。
+        self._reserve_source = None
+        self._reserve_h = 60
+
         self._setup_window()
         self._setup_ui()
         self._setup_dialogue()
@@ -230,7 +237,7 @@ class PetWindow(QWidget):
 
         self.setWindowOpacity(WINDOW_OPACITY)
 
-        self.setFixedSize(390, 670)
+        self.setFixedSize(390, 540)
         # self._setup_sleep_timer()  # 睡眠功能已注释
 
     # ========================================================
@@ -254,7 +261,7 @@ class PetWindow(QWidget):
         self.speech = SpeechBubble(self)
 
         self.speech.setMinimumHeight(60)
-        self.speech.setMaximumHeight(240)
+        self.speech.setMaximumHeight(420)
 
         self.speech.clicked.connect(
             self.dialogue_click
@@ -449,29 +456,59 @@ class PetWindow(QWidget):
 
         气泡收起时缩回原尺寸——否则那块透明区域会挡住桌面点击。
         底边固定，向上生长，避免长回复把窗口顶出屏幕。
+
+        两个坑：
+        1. 高度用 heightForWidth 算，不要用 boundingRect——
+           后者不含样式表的内边距和空行，会少算几十像素，导致底部被切。
+        2. 布局按 sizeHint 分配空间，会把气泡挤得比需要的高度矮，
+           所以算完还要 setFixedHeight 钉死，否则照样切底部。
         """
         margin = 20
         input_h = 42
         text_h = 0
 
         if self.speech.isVisible() and self.speech.text():
-            width = max(120, self.width() - margin - 36)
-            rect = self.speech.fontMetrics().boundingRect(
-                QRect(0, 0, width, 10000),
-                Qt.TextWordWrap,
-                self.speech.text(),
-            )
-            text_h = max(60, min(240, rect.height() + 28))
+
+            # 打字机阶段按整句预留，避免气泡边打边长。
+            full_text = self.speech.text()
+
+            if self.dialogue.is_typing and self.dialogue.current_text:
+                full_text = self.dialogue.current_text
+
+            if full_text != self._reserve_source:
+                self._reserve_source = full_text
+                shown = self.speech.text()
+                self.speech.setText(full_text)
+                width = max(120, self.width() - margin - 36)
+                needed = self.speech.heightForWidth(width)
+                if needed <= 0:
+                    needed = self.speech.sizeHint().height()
+                self._reserve_h = max(60, min(420, needed + 4))
+                self.speech.setText(shown)
+
+            text_h = self._reserve_h
+
+        # 钉死气泡高度，别让布局把它压回去。
+        self.speech.setFixedHeight(max(60, text_h))
 
         total = margin + text_h + IMAGE_HEIGHT + input_h
-        total = max(540, min(700, total))
+        total = max(540, min(880, total))
 
-        old_h = self.height()
-        if total == old_h:
+        if total == self._win_height:
             return
 
+        delta = total - self._win_height
         self.setFixedSize(390, total)
-        self.move(self.x(), self.y() - (total - old_h))
+
+        new_y = self.y() - delta
+
+        screen = self.screen()
+        if screen is not None:
+            top = screen.availableGeometry().top()
+            new_y = max(top, new_y)
+
+        self.move(self.x(), new_y)
+        self._win_height = total
 
     def _set_speaking(self, speaking):
 
