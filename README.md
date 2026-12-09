@@ -41,19 +41,42 @@ DEEPSEEK_MODEL=deepseek-chat
 
 ### macOS
 
-macOS 使用 `.command` 脚本：
+macOS 使用 `.command` 脚本，不需要手动建 `.env`：
 
 1. 安装 Python 3.10 或更高版本（python.org 安装包或 Homebrew 均可）。
-2. 双击 `install.command` 创建 `.venv` 并安装依赖；如果双击被拦截，右键选「打开」，或在终端运行 `bash install.command`。
-3. 复制 `.env.example` 为 `.env`，填入密钥。
-4. 双击 `run.command` 启动。
-5. 需要 `.app` 时运行 `pack_mac.command`，输出 `dist/喜结连李-macOS/喜结连李.app`；把 `.env` 和 `persona` 放在 `.app` 同级目录。
+2. 在终端里运行 `bash 安装.command`，它会建 `.venv`、装依赖、清掉系统拦截标记。
+3. 双击 `启动.command` 启动。第一次打开会弹窗让你填 DeepSeek 密钥，填完存在
+   `~/Library/Application Support/喜结连李/config.json`，以后不用再填。
 
-> `.app` 不能从 Windows 交叉编译，必须在 Mac 上运行 `pack_mac.command` 生成；`.app` 的架构也与打包机一致（Intel / Apple Silicon）。
+> 打包给别人时，`安装.command` 会顺带 `chmod +x 启动.command`，
+> 所以对方解压后只需要跑一次安装脚本。
+> 传输建议用 `tar -czf`（Windows 自带 `tar.exe`），中文文件名不会乱码。
+
+需要真正的 `.app` 时，在那台 Mac 上装好依赖后运行：
+
+```bash
+.venv/bin/python -m pip install pyinstaller
+.venv/bin/python -m PyInstaller --noconfirm --clean --windowed \
+    --name "喜结连李" \
+    --add-data "pictures:pictures" \
+    --add-data "persona:persona" \
+    codes/main.py
+```
+
+输出在 `dist/喜结连李.app`。
+
+> `.app` 不能从 Windows 交叉编译，必须在 Mac 上生成；架构也与打包机一致（Intel / Apple Silicon）。
+> 仓库里的 `.github/workflows/build-mac.yml` 可以在 GitHub 的 Mac 机器上自动构建。
 
 ## API 密钥
 
-密钥只从环境变量 / `.env` 读取，不要写进 `codes/config.py`。
+密钥按这个顺序读取，前面的优先：
+
+1. 环境变量 `DEEPSEEK_API_KEY`
+2. 程序目录下的 `.env`
+3. 用户在设置窗口里填的（存在系统配置目录）
+
+打包给别人时只保留第 3 条，对方第一次打开会看到填写窗口。
 
 - `.env` 已被 `.gitignore` 忽略，不要提交，也不要发给别人。
 - 如果这把密钥曾经出现在源码或聊天记录里，建议到 DeepSeek 控制台轮换一把新的。

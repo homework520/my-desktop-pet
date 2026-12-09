@@ -1,6 +1,7 @@
 # codes/pet_window.py
 
 import random
+import sys
 
 
 from PySide6.QtCore import (
@@ -24,6 +25,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QMenu,
+    QMessageBox,
+    QDialog,
     QSystemTrayIcon,
     QApplication,
     QGraphicsOpacityEffect,
@@ -48,6 +51,8 @@ from config import (
 )
 
 from dialogue import DialoguePlayer
+from api_client import explain_api_error
+from setup_dialog import ApiKeyDialog
 
 
 class PetImage(QLabel):
@@ -641,11 +646,47 @@ class PetWindow(QWidget):
             print("API Error（待机模式，已忽略）:", error)
             return
 
+        message = explain_api_error(error)
+
         self.dialogue.play(
-            "抱歉呀，刚才和服务器的连接好像出了点问题。",
+            "（没接上话）……" + message,
         )
 
         print("API Error:", error)
+
+        # 密钥的问题光靠气泡说不清，直接给个能点的窗口
+        if "密钥" in message or "余额" in message:
+            self._prompt_key_fix(message)
+
+    def _prompt_key_fix(self, message):
+
+        box = QMessageBox(self)
+        box.setWindowTitle("需要重新填写密钥")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(message)
+        box.setInformativeText("要现在重新填一次吗？")
+        reenter = box.addButton("重新填写", QMessageBox.AcceptRole)
+        box.addButton("稍后", QMessageBox.RejectRole)
+        box.exec()
+
+        if box.clickedButton() is reenter:
+            self.open_key_dialog()
+
+    def open_key_dialog(self):
+        """打开填密钥的窗口，填完立刻生效，不用重启。"""
+
+        dialog = ApiKeyDialog(
+            client=self.api_client,
+            parent=self,
+        )
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        if self.api_client.reload_key():
+            self.dialogue.play("好了，接上了。")
+        else:
+            self.dialogue.play("密钥还是没能用上，再试一次吧。")
 
     # ========================================================
     # 桌宠互动
@@ -1227,6 +1268,11 @@ class PetWindow(QWidget):
         print("开机问候失败:", error)
         self._play_startup_greeting("")
 
+        message = explain_api_error(Exception(str(error)))
+
+        if "密钥" in message or "余额" in message:
+            self._prompt_key_fix(message)
+
     def _play_startup_greeting(self, answer):
 
         if self._greeting_cancelled or self._standby_mode:
@@ -1303,6 +1349,11 @@ class PetWindow(QWidget):
     def mousePressEvent(self, event):
 
         if event.button() == Qt.LeftButton:
+            # macOS 上无边框置顶窗口点一下不一定拿到键盘焦点，
+            # 不主动激活的话，输入框会打不进字。
+            if sys.platform == "darwin":
+                self.raise_()
+                self.activateWindow()
             self._on_drag_press(event)
             event.accept()
         else:
@@ -1357,6 +1408,19 @@ class PetWindow(QWidget):
 
         tray_menu.addAction(
             show_action
+        )
+
+        key_action = QAction(
+            "填写 API 密钥…",
+            self,
+        )
+
+        key_action.triggered.connect(
+            self.open_key_dialog
+        )
+
+        tray_menu.addAction(
+            key_action
         )
 
         exit_action = QAction(

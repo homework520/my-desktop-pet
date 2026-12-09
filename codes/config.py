@@ -1,4 +1,5 @@
 # codes/config.py
+import json
 import os
 import sys
 from pathlib import Path
@@ -113,6 +114,8 @@ def _script_path() -> Path:
         for candidate in (
             exe_dir / "script" / "原文清洗.txt",
             exe_dir / "_internal" / "script" / "原文清洗.txt",
+            # macOS：把 script 文件夹放在 .app 旁边也能被读到
+            _frozen_base_dir() / "script" / "原文清洗.txt",
         ):
             if candidate.exists():
                 return candidate
@@ -122,8 +125,94 @@ def _script_path() -> Path:
 
 SCRIPT_PATH = _script_path()
 
-# 密钥只从环境变量 / .env 读取，不要写进源码
+# ============================================================
+# 用户配置（密钥等）
+# ============================================================
+#
+# 打包给别人用的时候，让对方在第一次启动时填密钥，
+# 存到系统给应用放配置的地方，不要放在 .app 里面——
+# .app 是只读的，而且下次覆盖安装就丢了。
+
+APP_DIR_NAME = "喜结连李"
+
+
+def _user_config_dir() -> Path:
+    """系统里存用户配置的目录。"""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_DIR_NAME
+    if sys.platform == "win32":
+        base = os.getenv("APPDATA")
+        if base:
+            return Path(base) / APP_DIR_NAME
+        return Path.home() / "AppData" / "Roaming" / APP_DIR_NAME
+    return Path.home() / ".config" / APP_DIR_NAME
+
+
+USER_CONFIG_DIR = _user_config_dir()
+USER_CONFIG_PATH = USER_CONFIG_DIR / "config.json"
+
+
+def read_user_config() -> dict:
+    """读用户配置。文件不存在或坏了都返回空字典，不要影响启动。"""
+    try:
+        with open(USER_CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_user_config(data: dict) -> bool:
+    try:
+        USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(USER_CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def save_api_key(key: str) -> bool:
+    """保存密钥，并立刻让本进程用上新密钥。"""
+    global API_KEY
+    key = (key or "").strip()
+    if not key:
+        return False
+    data = read_user_config()
+    data["api_key"] = key
+    if not write_user_config(data):
+        return False
+    API_KEY = key
+    return True
+
+
+# 密钥只从环境变量 / .env / 用户配置读取，不要写进源码
 load_dotenv(BASE_DIR / ".env")
+
+
+def _load_api_key() -> str:
+    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if key and not key.startswith("sk-xxxx"):
+        return key
+    saved = str(read_user_config().get("api_key", "")).strip()
+    if saved and not saved.startswith("sk-xxxx"):
+        return saved
+    return ""
+
+
+API_KEY = _load_api_key()
+
+
+def reload_api_key() -> str:
+    """重新读一次密钥（用户刚在界面上填完时调用）。"""
+    global API_KEY
+    API_KEY = _load_api_key()
+    return API_KEY
+
+
+def has_api_key() -> bool:
+    return bool(API_KEY)
+
 
 PICTURE_DIR = RESOURCE_DIR / "pictures" / "finally"
 
@@ -141,10 +230,9 @@ FLOATING_IMAGE = PICTURE_DIR / "float.png"
 
 
 # ============================================================
-# DeepSeek 配置（密钥放在项目根目录的 .env）
+# DeepSeek 配置（密钥来自 .env 或用户配置，见上面的 API_KEY）
 # ============================================================
 
-API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
 API_BASE_URL = os.getenv("DEEPSEEK_API_BASE_URL", "https://api.deepseek.com").strip()
 MODEL_NAME = os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip()
 

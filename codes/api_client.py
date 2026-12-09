@@ -1,12 +1,15 @@
 # codes/api_client.py
 
+# 让 Python 3.9 也能跑（macOS 自带的 python3 就是 3.9）
+from __future__ import annotations
+
 import threading
 from datetime import datetime
 
 from openai import OpenAI
 
+import config
 from config import (
-    API_KEY,
     API_BASE_URL,
     MODEL_NAME,
     MAX_HISTORY,
@@ -74,6 +77,54 @@ MOOD_LINES = {
 }
 
 
+def explain_api_error(error: Exception) -> str:
+    """
+    把接口报错翻译成用户看得懂的话。
+
+    桌宠的用户多半不懂技术，看到 401 只会一脸茫然。
+    """
+    text = str(error)
+    name = type(error).__name__
+    low = text.lower()
+
+    if "401" in text or "authentication" in low or "invalid api key" in low:
+        return "密钥不对。请检查是不是复制少了字符，或者这个密钥已经被删除。"
+    if "402" in text or "insufficient" in low or "balance" in low:
+        return "账户余额不足。请到 DeepSeek 官网充值后再试。"
+    if "429" in text or "rate limit" in low:
+        return "请求太频繁，等几秒再试。"
+    if "timeout" in low or "timed out" in low:
+        return "连接超时。可能是网络问题，换个网络再试。"
+    if "connection" in low or "network" in low or "ssl" in low:
+        return "连不上 DeepSeek 服务器。请检查网络，或看看是不是需要开代理。"
+    if "model" in low and "not" in low:
+        return "模型名不对，请检查 DEEPSEEK_MODEL 设置。"
+    return f"{name}: {text}"
+
+
+def test_api_key(key: str) -> tuple[bool, str]:
+    """
+    拿候选密钥发一条最小请求，确认能用。
+
+    返回 (是否成功, 给用户看的说明)。
+    不依赖 DeepSeekClient 实例，首次启动还没有客户端时也能用。
+    """
+    key = (key or "").strip()
+    if not key:
+        return False, "请先填入密钥。"
+
+    try:
+        probe = OpenAI(api_key=key, base_url=API_BASE_URL, timeout=20.0)
+        probe.chat.completions.create(
+            model=MODEL_NAME,
+            messages=[{"role": "user", "content": "你好"}],
+            max_tokens=1,
+        )
+        return True, "密钥可用。"
+    except Exception as e:
+        return False, explain_api_error(e)
+
+
 class DeepSeekClient:
     """
     DeepSeek API 客户端。
@@ -83,13 +134,14 @@ class DeepSeekClient:
     """
 
     def __init__(self, persona: PersonaStore | None = None):
-        if not API_KEY or API_KEY.startswith("sk-xxxx"):
+        key = config.API_KEY
+        if not key or key.startswith("sk-xxxx"):
             raise ValueError(
-                "请先复制 .env.example 为 .env，并填写 DEEPSEEK_API_KEY。"
+                "还没有填写 DeepSeek 密钥。请在设置窗口里填入以 sk- 开头的密钥。"
             )
 
         self.client = OpenAI(
-            api_key=API_KEY,
+            api_key=key,
             base_url=API_BASE_URL,
         )
         self.persona = persona or PersonaStore()
@@ -252,6 +304,18 @@ class DeepSeekClient:
     def reload_persona(self):
         self.persona.reload(keep_scene_override=False)
         self._refresh_system_prompt()
+
+    def reload_key(self) -> bool:
+        """
+        用户刚在设置窗口里填完密钥时调用。
+
+        返回 True 表示新密钥可用，客户端已经重建。
+        """
+        key = config.reload_api_key()
+        if not key or key.startswith("sk-xxxx"):
+            return False
+        self.client = OpenAI(api_key=key, base_url=API_BASE_URL)
+        return True
 
     def set_scene(self, scene_id: str):
         self.persona.reload(keep_scene_override=True)
